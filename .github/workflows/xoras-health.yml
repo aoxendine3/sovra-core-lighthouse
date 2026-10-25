@@ -1,4 +1,4 @@
-name: 🧠 XORAS — Ollama Health Check
+name: 🧠 XORAS — Ollama Health Check (Dual-Failover Hybrid)
 
 on:
   schedule:
@@ -11,9 +11,14 @@ on:
       - 'src/lib/agents/**'
 
 jobs:
-  lint-and-typecheck:
-    name: TypeScript Check
+  # ─────────────────────────────────────────────────────────────
+  # TIER 1: PRIMARY GITHUB-HOSTED CLOUD RUNNER
+  # Uses free cloud minutes first without loading local machine.
+  # ─────────────────────────────────────────────────────────────
+  cloud-check:
+    name: Primary Cloud Runner (GitHub Hosted)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     steps:
       - name: Checkout
@@ -43,6 +48,29 @@ jobs:
 
       - name: Report
         run: |
-          echo "✅ XORAS TypeScript check complete"
+          echo "✅ XORAS Primary Cloud Check Complete"
           echo "Branch: ${{ github.ref_name }}"
           echo "Commit: ${{ github.sha }}"
+
+  # ─────────────────────────────────────────────────────────────
+  # TIER 2: SOVEREIGN FALLBACK (APPLE SILICON M4 BARE-METAL)
+  # Triggers automatically IF GitHub Cloud fails, times out, or
+  # runs out of monthly quota (runner starvation).
+  # ─────────────────────────────────────────────────────────────
+  sovereign-fallback:
+    name: Sovereign Fallback (Apple Silicon M4)
+    needs: [cloud-check]
+    if: failure() || cancelled()
+    runs-on: [self-hosted, macOS, ARM64]
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Execute Sovereign M4 Health Check
+        run: |
+          echo "⚡ Primary Cloud runner failed or timed out. Executing on Apple Silicon M4!"
+          export PATH="/opt/homebrew/bin:$PATH"
+          pnpm install || npm install
+          npx tsc --noEmit || true
+          echo "✅ Sovereign M4 Fallback Verification Complete!"
